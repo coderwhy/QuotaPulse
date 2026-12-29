@@ -2,14 +2,14 @@ English | [简体中文](README.zh-CN.md)
 
 # Quota Pulse
 
-**Indigo Aurora Liquid Glass** · A native macOS desktop widget and menu bar panel for coding agent quotas.
+**Indigo Aurora Liquid Glass** · A desktop widget for coding agent quotas, with quick access from the macOS menu bar or Windows system tray.
 
 <p align="center">
   <img src="docs/assets/showcase-en.png" width="326" alt="Four sample agents with remaining quotas and resets from December 28 to January 4">
   <img src="docs/assets/settings-en.png" width="514" alt="Agent selection, manual fallback, language and glass controls">
 </p>
 
-[![macOS](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml/badge.svg)](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml) · [Build for Mac](#build-for-mac) · [Windows roadmap](windows/README.md) · [MIT](LICENSE)
+[![macOS](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml/badge.svg)](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml) · [Build for Mac](#build-for-mac) · [![Windows](https://github.com/coderwhy/QuotaPulse/actions/workflows/windows.yml/badge.svg)](https://github.com/coderwhy/QuotaPulse/actions/workflows/windows.yml) · [Windows downloads and build](windows/README.md) · [MIT](LICENSE)
 
 ## When can I use my agent again?
 
@@ -56,8 +56,12 @@ open build/AgentQuotaWidget.app
 
 The build is ad hoc signed and verified, without Apple notarization. [GitHub Actions](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml) runs tests on macOS 15 and uploads `QuotaPulse-macOS.zip` for the runner architecture.
 
-## Windows and license
+## Windows
 
-The [Windows app](windows/README.md) is planned with Tauri 2 and Rust, matching the Mac glass interface and producing an `.exe` through GitHub Actions.
+Open a successful [Windows workflow run](https://github.com/coderwhy/QuotaPulse/actions/workflows/windows.yml) and download **QuotaPulse-Windows**. Choose the x64 NSIS installer or the portable ZIP. Both use WebView2 and are unsigned. Left-click the waveform to check quota, right-click to change the desktop mode, or double-click an agent to calibrate it.
+
+The [Windows app](windows/README.md) uses Tauri 2, Rust and TypeScript. It checks local Codex sessions and Orca history in the roaming and local application data directories before eligible CLI calls. To build on Windows with the prerequisites installed, run `npm ci` and `npm run tauri -- build` in `windows/`.
+
+## License
 
 [MIT License](LICENSE) · Copyright (c) 2026 coderwhy

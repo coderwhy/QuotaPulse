@@ -1,0 +1,82 @@
+{
+  "productName": "Quota Pulse",
+  "version": "1.0.0",
+  "identifier": "com.coderwhy.quotapulse",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "widget",
+        "title": "Quota Pulse",
+        "url": "index.html",
+        "width": 344,
+        "height": 392,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "visible": false,
+        "resizable": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": false,
+        "center": true
+      },
+      {
+        "label": "popup",
+        "title": "Quota Pulse",
+        "url": "index.html",
+        "width": 344,
+        "height": 392,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "visible": false,
+        "resizable": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "center": true
+      },
+      {
+        "label": "settings",
+        "title": "Quota Pulse",
+        "url": "index.html",
+        "width": 700,
+        "height": 609,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "visible": false,
+        "resizable": false,
+        "skipTaskbar": false,
+        "alwaysOnTop": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "SimpChinese"
+        ],
+        "displayLanguageSelector": true
+      }
+    }
+  }
+}

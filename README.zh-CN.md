@@ -2,14 +2,14 @@
 
 # Quota Pulse
 
-**Indigo Aurora Liquid Glass** · 在 macOS 桌面和菜单栏查看编程 Agent 的剩余额度与重置时间。
+**Indigo Aurora Liquid Glass** · 在桌面、macOS 菜单栏或 Windows 系统托盘查看编程 Agent 的剩余额度与重置时间。
 
 <p align="center">
   <img src="docs/assets/showcase-zh.png" width="326" alt="四个 Agent 的示例额度，以及 12 月 28 日至 1 月 4 日的跨年重置日程">
   <img src="docs/assets/settings-zh.png" width="514" alt="选择 Agent、校准额度、切换语言与微调玻璃外观">
 </p>
 
-[![macOS](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml/badge.svg)](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml) · [本地构建](#本地构建) · [Windows 计划](windows/README.md) · [MIT](LICENSE)
+[![macOS](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml/badge.svg)](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml) · [本地构建](#本地构建) · [![Windows](https://github.com/coderwhy/QuotaPulse/actions/workflows/windows.yml/badge.svg)](https://github.com/coderwhy/QuotaPulse/actions/workflows/windows.yml) · [Windows 下载与构建](windows/README.md) · [MIT](LICENSE)
 
 ## 还剩多少额度，什么时候恢复？
 
@@ -56,8 +56,12 @@ open build/AgentQuotaWidget.app
 
 构建脚本执行 ad hoc 签名和严格校验，产物未经 Apple 公证。[GitHub Actions](https://github.com/coderwhy/QuotaPulse/actions/workflows/macos.yml) 在 macOS 15 上运行测试，上传与构建机架构一致的 `QuotaPulse-macOS.zip`。
 
-## Windows 与许可证
+## Windows
 
-[Windows 版](windows/README.md) 计划采用 Tauri 2 与 Rust，还原 macOS 版的液态玻璃界面，通过 GitHub Actions 构建 `.exe`。
+进入成功的 [Windows 构建记录](https://github.com/coderwhy/QuotaPulse/actions/workflows/windows.yml)，下载 **QuotaPulse-Windows**。可选择 x64 NSIS 安装程序或便携 ZIP，两者均依赖 WebView2，尚未做代码签名。左键点击托盘波形看额度，右键切换桌面模式，双击 Agent 进入校准。
+
+[Windows 版](windows/README.md) 使用 Tauri 2、Rust 和 TypeScript，优先读取本地 Codex 会话以及漫游和本地应用数据目录下的 Orca 记录。装好构建工具后，在 `windows/` 依次运行 `npm ci` 和 `npm run tauri -- build`。
+
+## 许可证
 
 [MIT 许可证](LICENSE) · Copyright (c) 2026 coderwhy
