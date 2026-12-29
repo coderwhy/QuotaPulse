@@ -1,5 +1,12 @@
 import Foundation
 
+extension Preferences {
+    public var autoRefreshEnabled: Bool {
+        get { defaults.object(forKey: "autoRefreshEnabled") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "autoRefreshEnabled") }
+    }
+}
+
 public struct PollResult: Sendable {
     public enum Attempt: Sendable { case localOnly, succeeded, failed }
     public let snapshot: Snapshot

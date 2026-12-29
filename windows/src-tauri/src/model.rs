@@ -42,6 +42,8 @@ pub struct Sample {
     pub rows: Rows,
     pub installed: bool,
     pub failed: bool,
+    #[serde(default)]
+    pub manual_failure: bool,
 }
 impl Sample {
     pub fn from(source: &str) -> Self {
@@ -79,12 +81,14 @@ pub struct View {
     pub warning: bool,
     pub visible: bool,
 }
-pub fn resolve(sample: &Sample, c: &Config, now: i64) -> View {
+pub fn resolve(sample: &Sample, c: &Config, now: i64, auto_refresh_enabled: bool) -> View {
     let mut v = View::default();
     if !c.manual {
         v.rows = sample.rows.clone();
         v.rows.retain(|_, r| r.valid(now));
-        v.warning = sample.failed || v.rows.values().any(|r| now - r.at >= STALE);
+        v.warning = sample.manual_failure
+            || (auto_refresh_enabled
+                && (sample.failed || v.rows.values().any(|r| now - r.at >= STALE)));
     }
     for (k, r) in &c.fallback {
         if r.left <= 100 && r.reset.is_some_and(|t| t > now) && !v.rows.contains_key(k) {

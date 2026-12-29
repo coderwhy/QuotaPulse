@@ -38,6 +38,7 @@ export const defaults = () => ({
   clear: preset("clear"),
   smoked: preset("smoked"),
   desktop: true,
+  autoRefreshEnabled: true,
   pin: false,
   order: [...ids],
   config: Object.fromEntries(
@@ -60,7 +61,7 @@ export function restore(s: string | null): Prefs {
           a.every((x: number) => Number.isFinite(x) && x >= 0 && x <= 100),
       )
     )
-      return p;
+      return { ...p, autoRefreshEnabled: p.autoRefreshEnabled !== false };
   } catch {}
   return defaults();
 }
@@ -85,17 +86,18 @@ export const strings = {
   unpin: ["贴合桌面", "Keep on Desktop"],
   auto: ["自动读取", "Automatic"],
   manual: ["仅手动校准", "Manual Only"],
-  automatic: ["自动", "Auto"],
-  current: ["当前额度", "Current Quota"],
-  source: ["来源 / 采样时间", "Source / Sample Time"],
+  automatic: ["自动显示", "Auto"],
+  current: ["当前读数", "Current Quota"],
+  source: ["数据来源 / 采样时间", "Source / Sample Time"],
   fallback: ["备用校准", "Manual Fallback"],
   hint: [
-    "自动数据缺失或过期时，使用已勾选的校准值。",
+    "勾选要补充的窗口，仅在自动读数缺失或过期时使用。",
     "Selected values apply only when readings are missing or expired.",
   ],
+  calibration: ["手动校准", "Manual Calibration"],
   manualHint: [
-    "只使用勾选的校准值，停止自动查询。",
-    "Only selected values are used. Automatic checks are off.",
+    "勾选窗口，设置剩余比例与下次重置时间。",
+    "Select a window, then set the remaining quota and next reset.",
   ],
   date: ["未设置重置时间", "No reset time set"],
   detected: ["已检测到", "Detected"],
@@ -109,7 +111,12 @@ export const strings = {
   stop: ["退出预览", "End Preview"],
   desktop: ["桌面挂件", "Desktop Widget"],
   login: ["开机自启动", "Launch at Login"],
-  saved: ["已自动保存", "Saved automatically"],
+  autoRefresh: ["自动刷新", "Auto Refresh"],
+  autoRefreshHint: [
+    "关闭后仅在点击刷新时查询额度，后台不自动请求。",
+    "When off, quotas update only when you click Refresh.",
+  ],
+  failed: ["刷新失败", "Refresh failed"],
   done: ["完成", "Done"],
   error: ["操作失败", "Action failed"],
   resetAuto: ["恢复自动显示", "Reset to Auto"],

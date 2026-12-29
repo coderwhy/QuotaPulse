@@ -126,7 +126,7 @@ public struct LocalProvider: AgentQuotaProvider {
         }
         // Keep each sample intact. Never merge windows across different sources.
         let local = [history, session].filter(valid).max { $0.observed < $1.observed } ?? Snapshot()
-        if !allowCLI || (!manual && now.timeIntervalSince(local.observed) < PollSchedule.interval) {
+        if !allowCLI || Task.isCancelled || (!manual && now.timeIntervalSince(local.observed) < PollSchedule.interval) {
             return PollResult(local, .localOnly)
         }
         guard let remote = command() else { return PollResult(local, .localOnly) }
@@ -206,6 +206,7 @@ private enum Command {
         env["GH_PROMPT_DISABLED"] = "1"
         env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
         process.environment = env
+        guard !Task.isCancelled else { return nil }
         do { try process.run() } catch { return nil }
         defer {
             try? input.fileHandleForWriting.close()
@@ -219,6 +220,7 @@ private enum Command {
         guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { return nil }
         var pending = 1
         if rpc {
+            guard !Task.isCancelled else { return nil }
             let writer = input.fileHandleForWriting
             _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
             let initLine =
@@ -228,7 +230,7 @@ private enum Command {
         var bytes = [UInt8](repeating: 0, count: 8192)
         var data = Data()
         let end = ProcessInfo.processInfo.systemUptime + 16
-        while ProcessInfo.processInfo.systemUptime < end && data.count < 524288 {
+        while !Task.isCancelled && ProcessInfo.processInfo.systemUptime < end && data.count < 524288 {
             let n = Darwin.read(fd, &bytes, 8192)
             if n > 0 {
                 data.append(contentsOf: bytes.prefix(n))
@@ -240,7 +242,7 @@ private enum Command {
                             obj["id"] as? Int == pending
                         else { continue }
                         if pending == 2 { return line }
-                        guard obj["result"] != nil else { return nil }
+                        guard !Task.isCancelled, obj["result"] != nil else { return nil }
                         pending = 2
                         let request =
                             #"{"method":"initialized"}"# + "\n"

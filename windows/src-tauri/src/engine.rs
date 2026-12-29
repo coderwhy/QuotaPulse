@@ -7,7 +7,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -142,22 +142,44 @@ fn command(id: &str, dirs: &[PathBuf]) -> Option<Command> {
     Some(cmd)
 }
 
-fn execute(mut cmd: Command, rpc: bool) -> Option<Value> {
-    let mut child = cmd
-        .stdin(if rpc { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+// A disabled generation stays cancelled even after a rapid off/on toggle.
+// Manual requests get a separate permit. Neither control path waits on the engine lock.
+#[derive(Clone)]
+struct Permit(Arc<Mutex<bool>>);
+impl Permit {
+    fn new(enabled: bool) -> Self {
+        Self(Arc::new(Mutex::new(enabled)))
+    }
+    fn allowed(&self) -> bool {
+        self.0.lock().is_ok_and(|on| *on)
+    }
+    fn run<T>(&self, action: impl FnOnce() -> Option<T>) -> Option<T> {
+        let on = self.0.lock().ok()?;
+        if *on {
+            action()
+        } else {
+            None
+        }
+    }
+}
+fn execute(mut cmd: Command, rpc: bool, permit: &Permit) -> Option<Value> {
+    let mut child = permit.run(|| {
+        cmd.stdin(if rpc { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()
+    })?;
     #[cfg(windows)]
     let _job = crate::desktop::Job::attach(&child);
     let pipe = child.stdout.take()?;
     let mut input = child.stdin.take();
+    let reader_permit = permit.clone();
     let reader = thread::spawn(move || -> Option<Value> {
         let limited = pipe.take(524289);
         if let Some(ref mut stdin) = input {
             use std::io::{BufRead, BufReader};
-            writeln!(stdin,"{}",r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"QuotaPulse","version":"1.0"}}}"#).ok()?;
+            reader_permit.run(|| writeln!(stdin,"{}",r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"QuotaPulse","version":"1.0"}}}"#).ok())?;
             let mut initialized = false;
             for line in BufReader::new(limited).lines().map_while(Result::ok) {
                 let Ok(msg) = serde_json::from_str::<Value>(&line) else {
@@ -165,13 +187,15 @@ fn execute(mut cmd: Command, rpc: bool) -> Option<Value> {
                 };
                 if !initialized && msg["id"] == 1 && msg["result"].is_object() {
                     initialized = true;
-                    writeln!(
-                        stdin,
-                        "{}",
-                        r#"{"method":"initialized"}
+                    reader_permit.run(|| {
+                        writeln!(
+                            stdin,
+                            "{}",
+                            r#"{"method":"initialized"}
 {"id":2,"method":"account/rateLimits/read","params":{}}"#
-                    )
-                    .ok()?;
+                        )
+                        .ok()
+                    })?;
                 } else if initialized && msg["id"] == 2 {
                     return Some(msg);
                 }
@@ -183,6 +207,9 @@ fn execute(mut cmd: Command, rpc: bool) -> Option<Value> {
     });
     let start = Instant::now();
     let ok = loop {
+        if !permit.allowed() {
+            break false;
+        }
         if reader.is_finished() && rpc {
             break true;
         }
@@ -211,6 +238,7 @@ fn read(
     allow: bool,
     manual: bool,
     enabled: bool,
+    permit: &Permit,
 ) -> (Sample, Attempt) {
     let dirs = roots();
     let installed = detected(id, &dirs);
@@ -228,7 +256,7 @@ fn read(
             return None;
         }
         let cmd = command(id, &dirs)?;
-        let v = execute(cmd, id == "codex").unwrap_or_default();
+        let v = execute(cmd, id == "codex", permit).unwrap_or_default();
         Some(match id {
             "codex" => codex(&v, now, true),
             "antigravity" => agy(&v, now),
@@ -239,9 +267,9 @@ fn read(
     (result, attempt)
 }
 
-fn persist(path: &Path, schedule: &Schedule) -> Result<(), String> {
+fn persist(path: &Path, data: &impl serde::Serialize) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
-    let bytes = serde_json::to_vec(schedule).map_err(|_| "schedule")?;
+    let bytes = serde_json::to_vec(data).map_err(|_| "storage")?;
     fs::write(&tmp, bytes)
         .and_then(|_| fs::rename(tmp, path))
         .map_err(|_| "storage".into())
@@ -262,8 +290,77 @@ impl Engine {
         }
     }
 }
-pub struct Shared(pub Mutex<Engine>, pub PathBuf);
-fn snapshot(engine: &Engine, config: &Settings) -> (Samples, Option<i64>) {
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Preferences {
+    auto_refresh_enabled: bool,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            auto_refresh_enabled: true,
+        }
+    }
+}
+
+pub struct Shared {
+    engine: Mutex<Engine>,
+    path: PathBuf,
+    automatic: Mutex<Permit>,
+}
+impl Shared {
+    pub fn load(dir: &Path) -> Self {
+        let path = dir.join("schedule.json");
+        let enabled = match fs::read(dir.join("preferences.json")) {
+            Ok(data) => {
+                serde_json::from_slice::<Preferences>(&data).is_ok_and(|p| p.auto_refresh_enabled)
+            }
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        Self {
+            engine: Mutex::new(Engine::load(&path)),
+            path,
+            automatic: Mutex::new(Permit::new(enabled)),
+        }
+    }
+    pub fn enabled(&self) -> bool {
+        self.automatic.lock().is_ok_and(|p| p.allowed())
+    }
+    pub fn set_enabled(&self, enabled: bool) -> Result<(), String> {
+        let mut current = self.automatic.lock().map_err(|_| "busy")?;
+        let mut on = current.0.lock().map_err(|_| "busy")?;
+        persist(
+            &self.path.with_file_name("preferences.json"),
+            &Preferences {
+                auto_refresh_enabled: enabled,
+            },
+        )?;
+        if *on != enabled {
+            *on = false;
+            drop(on);
+            *current = Permit::new(enabled);
+        }
+        Ok(())
+    }
+    fn permit(&self, manual: bool) -> Result<Permit, String> {
+        if manual {
+            return Ok(Permit::new(true));
+        }
+        self.automatic
+            .lock()
+            .map(|p| p.clone())
+            .map_err(|_| "busy".into())
+    }
+}
+
+pub fn installed_agents() -> Vec<&'static str> {
+    let dirs = roots();
+    AGENTS
+        .into_iter()
+        .filter(|id| detected(id, &dirs))
+        .collect()
+}
+fn snapshot(engine: &Engine, config: &Settings, enabled: bool) -> (Samples, Option<i64>) {
     let next = engine
         .slots
         .iter()
@@ -274,15 +371,19 @@ fn snapshot(engine: &Engine, config: &Settings) -> (Samples, Option<i64>) {
         })
         .map(|(_, slot)| slot.automatic)
         .min();
-    (engine.samples.clone(), next)
+    (engine.samples.clone(), next.filter(|_| enabled))
 }
 pub fn poll(
     state: &Shared,
     config: Settings,
     manual: bool,
 ) -> Result<(Samples, Option<i64>), String> {
+    let permit = state.permit(manual)?;
+    let mut engine = state.engine.lock().map_err(|_| "busy")?;
+    if !permit.allowed() {
+        return Ok((engine.samples.clone(), None));
+    }
     let now = Utc::now().timestamp();
-    let mut engine = state.0.lock().map_err(|_| "busy")?;
     let mut due = vec![];
     for id in AGENTS {
         let c = config.get(id).cloned().unwrap_or_default();
@@ -303,9 +404,9 @@ pub fn poll(
         }
     }
     if due.is_empty() {
-        return Ok(snapshot(&engine, &config));
+        return Ok(snapshot(&engine, &config, state.enabled()));
     }
-    if let Err(e) = persist(&state.1, &engine.slots) {
+    if let Err(e) = persist(&state.path, &engine.slots) {
         for slot in engine.slots.values_mut() {
             slot.busy = false
         }
@@ -317,26 +418,110 @@ pub fn poll(
             .into_iter()
             .map(|(id, allow, enabled)| {
                 let history = &files;
+                let permit = &permit;
                 (
                     id,
                     allow,
-                    scope.spawn(move || read(id, history, now, allow, manual, enabled)),
+                    scope.spawn(move || read(id, history, now, allow, manual, enabled, permit)),
                 )
             })
             .collect();
         for (id, allow, task) in tasks {
             let (mut s, a) = task.join().unwrap_or((Sample::default(), Attempt::Failed));
+            let cancelled = !permit.allowed();
             if allow {
                 engine.slots.get_mut(id).unwrap().finish(
                     Utc::now().timestamp(),
-                    a,
+                    if cancelled { Attempt::Local } else { a },
                     rand::thread_rng().gen_range(0..=60),
                 );
             }
+            if cancelled {
+                continue;
+            }
+            s.manual_failure = manual && a == Attempt::Failed;
             s.failed = engine.slots.get(id).is_some_and(|slot| slot.failures > 0);
             engine.samples.insert(id.to_string(), s);
         }
     });
-    persist(&state.1, &engine.slots)?;
-    Ok(snapshot(&engine, &config))
+    persist(&state.path, &engine.slots)?;
+    Ok(snapshot(&engine, &config, state.enabled()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_storage(test: impl FnOnce(&Path)) {
+        let dir = env::temp_dir().join(format!("quota-refresh-{}", rand::random::<u64>()));
+        fs::create_dir(&dir).unwrap();
+        test(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn default_legacy_disabled_and_corrupt_preferences() {
+        with_storage(|dir| {
+            assert!(Shared::load(dir).enabled());
+            let path = dir.join("preferences.json");
+            fs::write(&path, "{}").unwrap();
+            let state = Shared::load(dir);
+            assert!(state.enabled());
+            state.set_enabled(false).unwrap();
+            let json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(json["autoRefreshEnabled"], false);
+            assert!(!Shared::load(dir).enabled());
+            state.set_enabled(true).unwrap();
+            assert!(Shared::load(dir).enabled());
+            fs::write(path, "{").unwrap();
+            assert!(!Shared::load(dir).enabled());
+        });
+    }
+
+    #[test]
+    fn disabled_start_wake_and_agent_change_leave_manual_slot_free() {
+        with_storage(|dir| {
+            Shared::load(dir).set_enabled(false).unwrap();
+            let state = Shared::load(dir);
+            let mut config = Settings::new();
+            for enabled in [None, None, Some(false), Some(true)] {
+                config.entry("codex".into()).or_default().enabled = enabled;
+                let (samples, due) = poll(&state, config.clone(), false).unwrap();
+                assert!(samples.is_empty() && due.is_none());
+                assert!(!state.path.exists());
+            }
+            let mut engine = state.engine.lock().unwrap();
+            let slot = engine.slots.entry("codex".into()).or_default();
+            assert!(slot.begin(100, true));
+            let permit = state.permit(true).unwrap();
+            let (_, a) = select(Sample::default(), 100, true, || {
+                permit.run(|| {
+                    let mut data = Sample::from("rpc");
+                    data.put("7d", Reading::new(80., 100, Some(4000)));
+                    Some(data)
+                })
+            });
+            assert_eq!(a, Attempt::Ok);
+            slot.finish(100, a, 30);
+            assert!(!slot.begin(159, true));
+            assert!(snapshot(&engine, &config, state.enabled()).1.is_none());
+            state.set_enabled(true).unwrap();
+            assert_eq!(snapshot(&engine, &config, state.enabled()).1, Some(1330));
+        });
+    }
+
+    #[test]
+    fn cancellation_survives_rapid_reenable_and_spares_manual_requests() {
+        with_storage(|dir| {
+            let state = Shared::load(dir);
+            let automatic = state.permit(false).unwrap();
+            let manual = state.permit(true).unwrap();
+            state.set_enabled(false).unwrap();
+            assert!(!state.permit(false).unwrap().allowed());
+            assert!(manual.allowed());
+            state.set_enabled(true).unwrap();
+            assert!(automatic.run::<()>(|| panic!("late command")).is_none());
+            assert!(state.permit(false).unwrap().allowed());
+        });
+    }
 }

@@ -1,7 +1,5 @@
 use crate::{engine::*, model::*};
-use std::{
-    collections::BTreeMap, os::windows::io::AsRawHandle, process::Child, ptr::null, sync::Mutex,
-};
+use std::{collections::BTreeMap, os::windows::io::AsRawHandle, process::Child, ptr::null};
 use tauri::{Emitter, Manager, WindowEvent};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE},
@@ -77,6 +75,18 @@ fn login(enabled: Option<bool>) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn auto_refresh(state: tauri::State<'_, Shared>, enabled: Option<bool>) -> Result<bool, String> {
+    if let Some(on) = enabled {
+        state.set_enabled(on)?;
+    }
+    Ok(state.enabled())
+}
+#[tauri::command]
+fn installed() -> Vec<&'static str> {
+    installed_agents()
+}
+
+#[tauri::command]
 async fn refresh(
     app: tauri::AppHandle,
     config: Settings,
@@ -87,7 +97,13 @@ async fn refresh(
         .map_err(|_| "worker".to_string())?
 }
 #[tauri::command]
-fn display(samples: Samples, config: Settings, now: i64) -> BTreeMap<String, View> {
+fn display(
+    samples: Samples,
+    config: Settings,
+    now: i64,
+    state: tauri::State<'_, Shared>,
+) -> BTreeMap<String, View> {
+    let automatic = state.enabled();
     AGENTS
         .iter()
         .map(|&id| {
@@ -97,6 +113,7 @@ fn display(samples: Samples, config: Settings, now: i64) -> BTreeMap<String, Vie
                     &samples.get(id).cloned().unwrap_or_default(),
                     &config.get(id).cloned().unwrap_or_default(),
                     now,
+                    automatic,
                 ),
             )
         })
@@ -162,8 +179,7 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let path = dir.join("schedule.json");
-            app.manage(Shared(Mutex::new(Engine::load(&path)), path));
+            app.manage(Shared::load(&dir));
 
             Ok(())
         })
@@ -177,7 +193,15 @@ pub fn run() {
             _ => (),
         })
         .invoke_handler(tauri::generate_handler![
-            refresh, display, calendar, place, login, quit, glass
+            auto_refresh,
+            installed,
+            refresh,
+            display,
+            calendar,
+            place,
+            login,
+            quit,
+            glass
         ])
         .run(tauri::generate_context!())
         .expect("Quota Pulse initialization failed")

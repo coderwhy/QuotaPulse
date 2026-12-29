@@ -86,31 +86,38 @@ struct SettingsPanel: View {
                 SourceEditor(store: store, service: selected).id(selected)
             }
             GlassControls(store: store)
-            HStack(spacing: 8) {
-                Button(ui[store.preview ? .endPreview : .previewFour], action: preview).buttonStyle(
-                    GlassAction())
-                Spacer(minLength: 0)
-                Toggle(ui[.desktopWidget], isOn: $store.desktopVisible)
-                    .toggleStyle(.switch).accessibilityLabel(ui[.desktopWidget]).controlSize(.small)
-                    .font(.system(size: 11, weight: .medium))
-                Button {
-                    store.pinned.toggle()
-                } label: {
-                    Image(systemName: store.pinned ? "pin.fill" : "pin")
-                }.buttonStyle(GlassAction())
-                    .help(ui[store.pinned ? .desktop : .floating])
-                    .accessibilityLabel(ui[store.pinned ? .desktop : .floating])
-                Spacer(minLength: 0)
-                Toggle(ui[.login], isOn: Binding(get: { store.launchAtLogin }, set: store.setLoginItem))
-                    .toggleStyle(.switch).accessibilityLabel(ui[.login]).controlSize(.small).font(
-                        .system(size: 11, weight: .medium))
-                Spacer(minLength: 0)
-                Text(ui[.saved]).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted)
-                Button(ui[.done], action: close).buttonStyle(GlassAction(tint: .blue)).keyboardShortcut(
-                    .defaultAction)
-            }
+            footer
         }.padding(.horizontal, 20).padding(.vertical, 18).frame(width: 700).shell(store.optics)
             .environment(\.locale, ui.locale)
+    }
+
+    var footer: some View {
+        HStack(spacing: 8) {
+            Button(ui[store.preview ? .endPreview : .previewFour], action: preview).buttonStyle(
+                GlassAction())
+            Spacer(minLength: 0)
+            Toggle(ui[.desktopWidget], isOn: $store.desktopVisible)
+                .toggleStyle(.switch).accessibilityLabel(ui[.desktopWidget]).controlSize(.small)
+                .font(.system(size: 11, weight: .medium))
+            Button {
+                store.pinned.toggle()
+            } label: {
+                Image(systemName: store.pinned ? "pin.fill" : "pin")
+            }.buttonStyle(GlassAction())
+                .help(ui[store.pinned ? .desktop : .floating])
+                .accessibilityLabel(ui[store.pinned ? .desktop : .floating])
+            Spacer(minLength: 0)
+            Toggle(ui[.login], isOn: Binding(get: { store.launchAtLogin }, set: store.setLoginItem))
+                .toggleStyle(.switch).accessibilityLabel(ui[.login]).controlSize(.small).font(
+                    .system(size: 11, weight: .medium))
+            Spacer(minLength: 0)
+            Toggle(ui[.autoRefresh], isOn: $store.autoRefreshEnabled)
+                .toggleStyle(.switch).controlSize(.small).font(.system(size: 11, weight: .medium))
+                .help(ui[.autoRefreshHint])
+            Spacer(minLength: 0)
+            Button(ui[.done], action: close).buttonStyle(GlassAction(tint: .blue)).keyboardShortcut(
+                .defaultAction)
+        }.lineLimit(1)
     }
 }
 

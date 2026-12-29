@@ -36,9 +36,10 @@ Use **Manual Only** to stop automatic reads for an agent. An absent or expired r
 
 ## Refresh and privacy
 
+- **Auto Refresh** is on by default. Turn it off at the bottom of Settings to stop background quota checks, including at launch, on wake and when changing agent visibility. No quota CLI or network request runs automatically. Click **Refresh Quotas** in Settings, use the refresh button in the widget or menu bar/tray panel, or press **⌘R** (Mac) or **Ctrl+R** (Windows) with a window focused. Leave an agent on **Automatic** to include it in manual refreshes. **Manual Only** uses calibration values exclusively.
 - Each agent has its own timer. Automatic checks are scheduled **20–21 minutes** after completion, including 0–60 seconds of jitter. A valid local snapshot less than 20 minutes old skips the CLI. History records changes, so an open Orca window alone cannot guarantee zero additional requests.
 - One check per agent can run at a time. Manual refresh can bypass a fresh sample after **60 seconds**. Failed commands, including timeouts and rate limits, delay retries by **20, 40, then 80 minutes** plus jitter, even for manual refresh. Sleep and restart do not clear these deadlines.
-- A sample is marked stale at 45 minutes. Without a reset time it expires then. A known reset expires at the earlier of reset or 24 hours after sampling.
+- Countdowns update locally every 10 seconds. With Auto Refresh off, the amber dot only signals a failed manual check. With it on, a sample is also marked stale at 45 minutes. Without a reset time it expires then. A known reset expires at the earlier of reset or 24 hours after sampling.
 - **No credentials to enter.** Quota Pulse never reads keychain entries or sign-in files directly. Existing CLIs use their own sessions and may contact their providers. The app stores preferences, manual values and scheduling state locally. It does not save CLI replies or chat text.
 - A default slot is not proof of identity. Check source and time after switching accounts. [More on local data and limitations](macos/README.md).
 

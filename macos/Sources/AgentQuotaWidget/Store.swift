@@ -25,8 +25,8 @@ extension Color {
 
 @MainActor
 final class Store: ObservableObject {
-    let registry = AgentRegistry()
-    let prefs = Preferences()
+    let registry: AgentRegistry
+    let prefs: Preferences
     @Published var live: [Service: AgentReadings] = [:]
     @Published var selected: Service = .codex
     private let loginItem = LoginItem()
@@ -56,6 +56,19 @@ final class Store: ObservableObject {
     @Published var fetching: Set<Service> = []
     @Published var clock = Date()
     @Published var preview = false
+    @Published var autoRefreshEnabled: Bool {
+        didSet {
+            guard autoRefreshEnabled != oldValue else { return }
+            prefs.autoRefreshEnabled = autoRefreshEnabled
+            if autoRefreshEnabled {
+                refresh()
+            } else {
+                timer?.cancel()
+                timer = nil
+                for task in automaticTasks.values { task.cancel() }
+            }
+        }
+    }
     @Published var desktopVisible: Bool {
         didSet { prefs.desktopVisible = desktopVisible }
     }
@@ -95,8 +108,11 @@ final class Store: ObservableObject {
     var now: Date { preview ? demo.0 : clock }
     var visible: [Service] { preview ? Demo.order : order.filter(isEnabled) }
 
-    init() {
-        let saved = Preferences()
+    init(registry: AgentRegistry = AgentRegistry(), preferences saved: Preferences = Preferences()) {
+        self.registry = registry
+        prefs = saved
+        schedule = PollSchedule(defaults: saved.defaults)
+        autoRefreshEnabled = saved.autoRefreshEnabled
         desktopVisible = saved.desktopVisible
         language = saved.language
         glass = saved.glass
@@ -140,7 +156,9 @@ final class Store: ObservableObject {
         return (live[s]?.snapshot ?? Snapshot()).displayedPeriods(for: s, calibration: config(s), at: clock)
     }
     func warning(_ s: Service) -> String? {
-        guard !preview, let warning = live[s]?.warning(for: s, calibration: config(s), at: clock) else {
+        guard !preview, let warning = live[s]?.warning(
+            for: s, calibration: config(s), at: clock, autoRefreshEnabled: autoRefreshEnabled)
+        else {
             return nil
         }
         return ui.warning(warning, calendar: calendar, now: clock)
@@ -172,8 +190,9 @@ final class Store: ObservableObject {
             spinning = false
         }
     }
-    private var schedule = PollSchedule()
-    private var timer: Task<Void, Never>?
+    private var schedule: PollSchedule
+    private var automaticTasks: [Service: Task<PollResult, Never>] = [:]
+    private(set) var timer: Task<Void, Never>?
 
     private func automatic(_ service: Service) -> Bool {
         config(service).automatic && config(service).enabled != false
@@ -183,7 +202,9 @@ final class Store: ObservableObject {
     // never replay missed polls. The display clock is independent.
     private func armTimer() {
         timer?.cancel()
-        guard let deadline = Service.allCases.filter(automatic).map({ schedule.due($0) }).min(),
+        timer = nil
+        guard autoRefreshEnabled,
+            let deadline = registry.providers.keys.filter(automatic).map({ schedule.due($0) }).min(),
             deadline != .distantFuture else { return }
         let seconds = min(7200, max(1, deadline.timeIntervalSinceNow))
         timer = Task { [weak self] in
@@ -194,6 +215,8 @@ final class Store: ObservableObject {
     }
 
     func refresh(only target: Service? = nil, manual: Bool = false, localOnly: Bool = false) {
+        // Startup, wake, timer and agent changes all pass through this gate.
+        guard manual || autoRefreshEnabled || localOnly else { return }
         clock = Date()
         detect()
         for (service, provider) in registry.providers
@@ -203,14 +226,20 @@ final class Store: ObservableObject {
             guard reserved || live[service] == nil else { continue }
             let allowCLI = reserved && (installed.contains(service) || config(service).enabled == true)
             fetching.insert(service)
+            let task = Task.detached(priority: .utility) {
+                provider.poll(allowCLI: allowCLI, manual: manual)
+            }
+            if !manual { automaticTasks[service] = task }
             Task {
-                let result = await Task.detached(priority: .utility) {
-                    provider.poll(allowCLI: allowCLI, manual: manual)
-                }.value
+                let result = await task.value
+                automaticTasks[service] = nil
                 clock = Date()
-                if reserved { schedule.finish(service, attempt: result.attempt, at: clock) }
-                if automatic(service) {
-                    live[service, default: AgentReadings()].record(result.snapshot, for: service, at: clock)
+                if reserved {
+                    schedule.finish(service, attempt: task.isCancelled ? .localOnly : result.attempt, at: clock)
+                }
+                if !task.isCancelled && automatic(service) {
+                    live[service, default: AgentReadings()].record(
+                        result.snapshot, for: service, at: clock, attempt: result.attempt, manual: manual)
                 }
                 fetching.remove(service)
                 if !localOnly { armTimer() }

@@ -155,8 +155,8 @@ fn persisted_backoff() {
 #[test]
 fn stale_and_no_reset() {
     let c = Config::default();
-    assert!(!resolve(&cached(2699), &c, NOW).warning);
-    assert!(resolve(&cached(2700), &c, NOW).warning);
+    assert!(!resolve(&cached(2699), &c, NOW, true).warning);
+    assert!(resolve(&cached(2700), &c, NOW, true).warning);
     assert!(!Reading::new(40., NOW - 2700, None).unwrap().valid(NOW))
 }
 #[test]
@@ -165,8 +165,8 @@ fn calibration_round_trip() {
     c.fallback
         .insert("5h".into(), Reading::new(11., NOW, Some(NOW + 20)).unwrap());
     let c = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
-    assert_eq!(resolve(&cached(30), &c, NOW).rows.len(), 2);
-    assert_eq!(resolve(&cached(30), &c, NOW + 20).rows.len(), 1)
+    assert_eq!(resolve(&cached(30), &c, NOW, true).rows.len(), 2);
+    assert_eq!(resolve(&cached(30), &c, NOW + 20, true).rows.len(), 1)
 }
 #[test]
 fn calendar_rollover() {
@@ -196,4 +196,17 @@ fn monitor_bounds() {
         [-344, 415]
     );
     assert_eq!(anchor([0, 40, 1000, 900], [344, 392], [0, 24]), [0, 40]);
+}
+
+#[test]
+fn only_manual_failure_warns_when_automatic_is_off() {
+    let mut sample = cached(2800);
+    let mut c = Config::default();
+    assert!(!resolve(&sample, &c, NOW, false).warning);
+    sample.failed = true;
+    assert!(!resolve(&sample, &c, NOW, false).warning);
+    sample.manual_failure = true;
+    assert!(resolve(&sample, &c, NOW, false).warning);
+    c.manual = true;
+    assert!(!resolve(&sample, &c, NOW, false).warning);
 }

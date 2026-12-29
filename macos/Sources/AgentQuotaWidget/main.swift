@@ -9,6 +9,18 @@ private final class GlassPanel: NSPanel {
 
     private var press: NSEvent?
 
+    var refresh: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+            event.charactersIgnoringModifiers?.lowercased() == "r", let refresh
+        {
+            refresh()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     var onClick: ((CGPoint, Int) -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
@@ -102,6 +114,7 @@ private final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
                 store: store, showSettings: settings,
                 updateFrames: { [weak self] in self?.cardFrames = $0 },
                 selectAgent: selectAgent, togglePin: pin))
+        panel.refresh = store.manualRefresh
         panel.onClick = { [weak self] point, count in
             guard let self, point.y >= WidgetLayout.header,
                 point.y < WidgetLayout.header + WidgetLayout.availableHeight(
@@ -336,6 +349,7 @@ private final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
         if editor == nil {
             let w = GlassPanel(
                 SettingsPanel(store: store, preview: preview, close: closeSettings), interactive: true)
+            w.refresh = store.manualRefresh
             w.title = store.ui[.title]
             w.level = .floating
             w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]

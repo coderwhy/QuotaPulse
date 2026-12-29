@@ -30,7 +30,7 @@ public enum UILanguage: CaseIterable, Sendable {
     public enum Key: CaseIterable {
         case language, system, chinese, english, preview, left, low, timeline, today, noResets, noEvents
         case enable, quota, refresh, loading, settings, pin, unpin, desktop, floating, hide, show, agents
-        case glass, previewFour, endPreview, quit, title, moveUp, moveDown, detected, saved, done
+        case glass, previewFour, endPreview, quit, title, moveUp, moveDown, detected, autoRefresh, autoRefreshHint, done
         case tune, transparency, specular, restore, restoreHint, autoShow, resetShow, automatic, manualOnly
         case current, sampled, fallback, manual, fallbackHint, manualHint, unset, resetTime, remaining
         case desktopWidget, login, loginError, approval, calibrate, stale, failed
@@ -76,7 +76,9 @@ public enum UILanguage: CaseIterable, Sendable {
             return pair("彩点表示已检测到安装或有效读数", "A dot indicates an installation or a valid reading")
         case .visibilityHint:
             return pair("自动显示已检测到或有校准值的 Agent", "Show this agent automatically when detected or calibrated")
-        case .saved: return pair("更改自动保存", "Saved automatically")
+        case .autoRefresh: return pair("自动刷新", "Auto Refresh")
+        case .autoRefreshHint:
+            return pair("关闭后仅在点击刷新时查询额度，后台不自动请求。", "When off, quotas update only when you click Refresh.")
         case .done: return pair("完成", "Done")
         case .tune: return pair("玻璃外观微调", "Glass Appearance")
         case .transparency: return pair("透明度", "Transparency")

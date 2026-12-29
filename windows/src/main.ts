@@ -1,4 +1,5 @@
 import "./style.css";
+import { RefreshTimer } from "./refresh";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -46,18 +47,8 @@ let samples: Samples = {},
   login = false,
   painting = 0,
   blurred = 0,
-  active = false,
-  polling = false;
-let nextCheck: number | null = null;
-let dueTimer: number | undefined;
-function armCheck() {
-  window.clearTimeout(dueTimer);
-  if (nextCheck === null) return;
-  dueTimer = window.setTimeout(
-    () => void refresh(),
-    Math.max(100, nextCheck * 1000 - Date.now()),
-  );
-}
+  active = false;
+let scheduler: RefreshTimer | undefined;
 let last: State;
 const second = () => Math.floor(Date.now() / 1000);
 const demoDate = new Date(2026, 11, 29, 13, 21, 15).getTime() / 1000;
@@ -176,6 +167,7 @@ function previewMode(on: boolean) {
   void render();
 }
 async function refresh(manual = false) {
+  if (!manual && !p.autoRefreshEnabled) return;
   if (!native) {
     busy = true;
     await render();
@@ -189,8 +181,9 @@ async function refresh(manual = false) {
     bus.postMessage({ refresh: manual });
     return;
   }
-  if (polling) return;
-  polling = true;
+  await scheduler?.request(manual);
+}
+async function poll(manual: boolean): Promise<number | null> {
   if (manual) {
     busy = true;
     bus.postMessage({ busy });
@@ -201,20 +194,18 @@ async function refresh(manual = false) {
       config: p.config,
       manual,
     });
-    nextCheck = due;
     if (manual) await new Promise((resolve) => setTimeout(resolve, 650));
     error = false;
     if (JSON.stringify(samples) !== JSON.stringify(next) || manual) {
       samples = next;
       bus.postMessage({ samples, busy: false });
     }
+    return due;
   } catch {
-    nextCheck = second() + 1200;
     error = true;
     bus.postMessage({ error: true, busy: false });
+    return second() + 1200;
   } finally {
-    polling = false;
-    armCheck();
     busy = false;
     void render();
   }
@@ -289,6 +280,20 @@ async function action(key: string, point?: Point, id?: Id) {
     case "desktop":
       p.desktop = !p.desktop;
       break;
+    case "autoRefresh": {
+      const enabled = !p.autoRefreshEnabled;
+      try {
+        p.autoRefreshEnabled = native
+          ? await invoke<boolean>("auto_refresh", { enabled })
+          : enabled;
+        error = false;
+      } catch {
+        error = true;
+        void render();
+        return;
+      }
+      break;
+    }
     case "login":
       await checkLogin(!login);
       void render();
@@ -426,6 +431,10 @@ window.addEventListener("keydown", (e) => {
     void action(key);
   }
 });
+function syncPreferences() {
+  p = restore(localStorage.getItem("prefs"));
+  scheduler?.setEnabled(p.autoRefreshEnabled);
+}
 bus.onmessage = ({ data }) => {
   if (data.which) {
     if (view === data.which)
@@ -438,7 +447,7 @@ bus.onmessage = ({ data }) => {
   }
   if ("refresh" in data) {
     if (view === "widget") {
-      p = restore(localStorage.getItem("prefs"));
+      syncPreferences();
       void refresh(data.refresh);
     }
     return;
@@ -451,13 +460,16 @@ bus.onmessage = ({ data }) => {
 };
 window.addEventListener("storage", (e) => {
   if (e.key === "prefs") {
-    p = restore(e.newValue);
+    syncPreferences();
     void render();
   }
 });
 window.addEventListener("languagechange", () => void render());
 async function init() {
   if (win) {
+    p.autoRefreshEnabled = await invoke<boolean>("auto_refresh", {
+      enabled: null,
+    });
     await invoke("glass");
     await win.onCloseRequested(async (e) => {
       e.preventDefault();
@@ -477,6 +489,12 @@ async function init() {
       });
     }
     if (view === "widget") {
+      // Seed detection even on a manual-only cold start, without a quota query.
+      for (const id of await invoke<Id[]>("installed"))
+        samples[id] = { installed: true, failed: false, rows: {}, source: "" };
+      scheduler = new RefreshTimer(p.autoRefreshEnabled, poll);
+      localStorage.setItem("prefs", JSON.stringify(p));
+      bus.postMessage({ samples, preview, busy });
       await createTray(action);
       await listen("reopen", () => show("settings"));
       await win.onMoved(({ payload }) => {
@@ -496,8 +514,8 @@ async function init() {
     void refresh();
     // Recheck wall time after sleep, without replaying skipped intervals.
     setInterval(() => {
-      if (nextCheck !== null && second() >= nextCheck) void refresh();
-      else void render();
+      scheduler?.wake();
+      void render();
     }, 10000);
   }
   if (win && popup)
