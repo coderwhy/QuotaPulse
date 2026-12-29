@@ -48,6 +48,8 @@ jobs:
         run: cargo test --release --locked
       - name: Build release and NSIS installer
         run: npm run tauri -- build --bundles nsis
+      - name: Launch the desktop and verify single-instance handoff
+        run: ./scripts/smoke.ps1
       - name: Verify and package Windows executables
         run: |
           $release = 'src-tauri/target/release'

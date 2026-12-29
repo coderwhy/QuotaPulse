@@ -2,7 +2,6 @@ import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  defaults,
   restore,
   ids,
   demo,
@@ -16,7 +15,6 @@ import {
   type Samples,
   type Calendar,
   type Lang,
-  type Style,
 } from "./core";
 import { settings, widget, type State } from "./render";
 import {
@@ -47,10 +45,19 @@ let samples: Samples = {},
   error = false,
   login = false,
   painting = 0,
-  blured = 0,
+  blurred = 0,
   active = false,
   polling = false;
 let nextCheck: number | null = null;
+let dueTimer: number | undefined;
+function armCheck() {
+  window.clearTimeout(dueTimer);
+  if (nextCheck === null) return;
+  dueTimer = window.setTimeout(
+    () => void refresh(),
+    Math.max(100, nextCheck * 1000 - Date.now()),
+  );
+}
 let last: State;
 const second = () => Math.floor(Date.now() / 1000);
 const demoDate = new Date(2026, 11, 29, 13, 21, 15).getTime() / 1000;
@@ -207,6 +214,7 @@ async function refresh(manual = false) {
     bus.postMessage({ error: true, busy: false });
   } finally {
     polling = false;
+    armCheck();
     busy = false;
     void render();
   }
@@ -220,7 +228,7 @@ async function show(which: string, id?: Id, point?: Point, force = false) {
     bus.postMessage({ which, id, point, force });
     return;
   }
-  if (popup && !force && (active || Date.now() - blured < 300)) {
+  if (popup && !force && (active || Date.now() - blurred < 300)) {
     await hide();
     return;
   }
@@ -323,7 +331,12 @@ root.addEventListener("click", (e) => {
   const id = el.closest<HTMLElement>("[data-id]")?.dataset.id as Id | undefined;
   const key = el.closest<HTMLElement>("[data-act]")?.dataset.act;
   if (key) void action(key, undefined, id);
-  else if (id && (editor || e.detail === 2))
+  else if (
+    id &&
+    (editor ||
+      e.detail === 2 ||
+      el.closest("article")?.querySelector(".missing"))
+  )
     void action("agent", undefined, id);
 });
 root.addEventListener("mousedown", (e) => {
@@ -458,7 +471,7 @@ async function init() {
     if (popup) {
       await win.onFocusChanged(({ payload }) => {
         if (!payload && active) {
-          blured = Date.now();
+          blurred = Date.now();
           void hide();
         }
       });
@@ -481,6 +494,7 @@ async function init() {
   await render();
   if (win && view === "widget") {
     void refresh();
+    // Recheck wall time after sleep, without replaying skipped intervals.
     setInterval(() => {
       if (nextCheck !== null && second() >= nextCheck) void refresh();
       else void render();
