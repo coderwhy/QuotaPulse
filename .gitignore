@@ -1,0 +1,36 @@
+# Local captures, reference material and diagnostics
+reference/
+artifacts/
+*.log
+*.pid
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision
+
+# macOS, SwiftPM and Xcode
+.DS_Store
+.build/
+macos/.build/
+macos/build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.app/
+*.dSYM/
+
+# Bundles and archives
+*.tgz
+*.tar.gz
+*.zip
+*.dmg
+*.pkg
+*.exe
+*.msi
+
+# Windows (Tauri 2)
+windows/node_modules/
+windows/dist/
+windows/src-tauri/target/

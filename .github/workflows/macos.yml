@@ -1,0 +1,41 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Test and package
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run Swift tests
+        working-directory: macos
+        run: swift test
+
+      - name: Build and verify the app
+        run: |
+          ./macos/scripts/build-app.sh --output macos/build/QuotaPulse.app
+          codesign --verify --deep --strict --verbose=2 macos/build/QuotaPulse.app
+
+      - name: Archive the app
+        run: |
+          ditto -c -k --keepParent macos/build/QuotaPulse.app QuotaPulse-macOS.zip
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuotaPulse-macOS
+          path: QuotaPulse-macOS.zip
+          if-no-files-found: error
+          compression-level: 0
