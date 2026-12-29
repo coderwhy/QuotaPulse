@@ -179,8 +179,12 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            // The first WebView IPC reads the refresh preference. Tauri's automatic
+            // window creation runs before setup, so build only after registering state.
             app.manage(Shared::load(&dir));
-
+            for config in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.build()?;
+            }
             Ok(())
         })
         .on_window_event(|w, e| match e {

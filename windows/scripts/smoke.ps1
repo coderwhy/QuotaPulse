@@ -32,14 +32,14 @@ public static class PulseWindows {
 
 $exe = (Resolve-Path 'src-tauri/target/release/quota-pulse.exe').Path
 $schedule = Join-Path $env:LOCALAPPDATA 'com.coderwhy.quotapulse/schedule.json'
-$first = Start-Process -FilePath $exe -PassThru
+$preferences = Join-Path (Split-Path $schedule) 'preferences.json'
 
-function Wait-PulseWindow([int] $width) {
+function Wait-PulseWindow([int] $width, [bool] $automatic = $true) {
     $end = (Get-Date).AddSeconds(45)
     do {
         if ($first.HasExited) { throw "Desktop process exited with code $($first.ExitCode)" }
-        if ((Test-Path $schedule) -and [PulseWindows]::Visible($first.Id, $width)) {
-            Write-Host "Verified live WebView window at logical width $width and persisted schedule"
+        if (((Test-Path $schedule) -eq $automatic) -and [PulseWindows]::Visible($first.Id, $width)) {
+            Write-Host "Verified live WebView window at logical width $width, automatic polling $automatic"
             return
         }
         Start-Sleep -Milliseconds 500
@@ -47,6 +47,23 @@ function Wait-PulseWindow([int] $width) {
     throw "Timed out waiting for desktop width $width. Schedule present: $(Test-Path $schedule)"
 }
 
+# Exercise both startup paths in the disposable runner profile. Never overwrite existing state.
+if ((Test-Path $preferences) -or (Test-Path $schedule)) { throw 'Expected a clean CI profile' }
+New-Item -ItemType Directory -Force -Path (Split-Path $schedule) | Out-Null
+Set-Content -Path $preferences -Value '{"autoRefreshEnabled":false}' -Encoding utf8NoBOM
+$first = Start-Process -FilePath $exe -PassThru
+try {
+    Wait-PulseWindow 344 $false
+    Start-Sleep -Seconds 11
+    if ($first.HasExited -or (Test-Path $schedule)) { throw 'Manual-only startup failed' }
+    Write-Host 'Verified manual-only startup across a local clock tick without scheduling'
+} finally {
+    if (!$first.HasExited) { $first.Kill(); $first.WaitForExit() }
+}
+
+# An older preferences object without the new key should retain default polling.
+Set-Content -Path $preferences -Value '{}' -Encoding utf8NoBOM
+$first = Start-Process -FilePath $exe -PassThru
 try {
     Wait-PulseWindow 344
     $second = Start-Process -FilePath $exe -PassThru
